@@ -4,9 +4,11 @@
 
 O sistema possui um processo Gerente e tres processos Agente, comunicando-se
 somente por UDP (`DatagramSocket` e `DatagramPacket`). O Gerente conhece de
-antemao os agentes em `127.0.0.1:9001`, `:9002` e `:9003` e publica cinco
-tarefas de fatorial. Cada agente inicia com uma carga configuravel na linha de
-comando. Apos concluir uma tarefa, sua carga aumenta em uma unidade.
+antemao os agentes em `127.0.0.1:9001`, `:9002` e `:9003` e publica quatro
+tarefas de fatorial. O Gerente inicia os tres agentes locais automaticamente,
+todos com carga inicial 1. As tarefas 1 e 2 sao rejeitadas pelo gerente apos a
+fase de propostas; as tarefas 3 e 4 sao adjudicadas ao melhor agente. Apos
+concluir uma tarefa, a carga do agente vencedor aumenta em uma unidade.
 
 As quatro fases do CNP sao: (1) o Gerente envia um CFP a todos; (2) os agentes
 respondem com propostas; (3) o Gerente envia ADJUDICACAO ao vencedor e REJEICAO
@@ -36,24 +38,25 @@ ausente e apenas desconsiderado. A espera pelo resultado tambem e limitada, em
 ## Evidencia de execucao
 
 O trecho abaixo deve ser substituido ou complementado por uma captura de tela
-dos quatro terminais na apresentacao. Ele foi obtido iniciando os tres agentes
-com carga 1 e depois o Gerente:
+da execucao na apresentacao. Ele foi obtido executando o Gerente:
 
 ```text
-[GERENTE] Vencedor da tarefa 1: agente 9001 (custo=20, carga=1).
-[GERENTE] RESULTADO tarefa 1, agente 9001: valor=2432902008176640000, duracao=1 ms.
-[GERENTE] Vencedor da tarefa 2: agente 9002 (custo=25, carga=1).
-[GERENTE] RESULTADO tarefa 2, agente 9002: valor=15511210043330985984000000, duracao=1 ms.
-[GERENTE] Vencedor da tarefa 3: agente 9003 (custo=30, carga=1).
-[GERENTE] RESULTADO tarefa 3, agente 9003: valor=265252859812191058636308480000000, duracao=1 ms.
-[GERENTE] Vencedor da tarefa 4: agente 9001 (custo=70, carga=2).
-[GERENTE] RESULTADO tarefa 4, agente 9001: valor=10333147966386144929666651337523200000000, duracao=0 ms.
-[GERENTE] Vencedor da tarefa 5: agente 9002 (custo=80, carga=2).
-[GERENTE] RESULTADO tarefa 5, agente 9002: valor=815915283247897734345611269596115894272000000000, duracao=0 ms.
-[GERENTE] Todas as tarefas foram processadas.
+[GERENTE][T1] Tarefa rejeitada pela politica do gerente.
+[GERENTE][T1][AGENTE 9001] REJEICAO enviada.
+[GERENTE][T1][AGENTE 9002] REJEICAO enviada.
+[GERENTE][T1][AGENTE 9003] REJEICAO enviada.
+[GERENTE][T2] Tarefa rejeitada pela politica do gerente.
+[GERENTE][T2][AGENTE 9001] REJEICAO enviada.
+[GERENTE][T2][AGENTE 9002] REJEICAO enviada.
+[GERENTE][T2][AGENTE 9003] REJEICAO enviada.
+[GERENTE][T3] Vencedor: agente 9001 (custo=30, carga=1).
+[GERENTE][T3][AGENTE 9001] RESULTADO: valor=265252859812191058636308480000000, duracao=0 ms.
+[GERENTE][T4] Vencedor: agente 9002 (custo=35, carga=1).
+[GERENTE][T4][AGENTE 9002] RESULTADO: valor=10333147966386144929666651337523200000000, duracao=0 ms.
+[GERENTE] Todas as tarefas foram avaliadas.
 ```
 
-Com cargas iniciais iguais, o desempate entrega a primeira tarefa ao agente
-9001. Sua carga sobe para 2; os agentes 9002 e 9003 passam a oferecer custos
-menores. Nas rodadas seguintes, a carga acumulada alterna os vencedores,
-evidenciando o balanceamento dinamico.
+Com cargas iniciais iguais, as tarefas 1 e 2 demonstram a rejeicao das propostas
+sem execucao. Na tarefa 3, o desempate entrega a adjudicacao ao agente 9001.
+Sua carga sobe para 2; na tarefa 4, os agentes 9002 e 9003 passam a oferecer
+custos menores, e o empate entre eles e vencido pela menor porta.

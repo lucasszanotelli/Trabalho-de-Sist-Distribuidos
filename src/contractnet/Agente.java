@@ -39,7 +39,7 @@ public class Agente {
 
     public void executar() {
         try (DatagramSocket socket = new DatagramSocket(porta)) {
-            System.out.printf("[AGENTE %d] Iniciado com carga=%d.%n", porta, cargaAtual);
+            System.out.printf("[AGENTE %d] Iniciado | carga=%d.%n", porta, cargaAtual);
             while (true) {
                 DatagramPacket pacote = novoPacote();
                 socket.receive(pacote);
@@ -87,7 +87,7 @@ public class Agente {
         gerentePendente = origem(pacote);
         String resposta = Protocolo.proposta(tarefaId, porta, custo, cargaAtual);
         enviar(socket, resposta, gerentePendente);
-        System.out.printf("[AGENTE %d] CFP tarefa %d recebido; PROPOSTA custo=%d (carga=%d) enviada.%n",
+        System.out.printf("[AGENTE %d][T%d] CFP recebido -> PROPOSTA enviada (custo=%d, carga=%d).%n",
                 porta, tarefaId, custo, cargaAtual);
     }
 
@@ -100,11 +100,11 @@ public class Agente {
         int parametro = Integer.parseInt(c[3]);
         if (!Integer.valueOf(tarefaId).equals(tarefaPendente)
                 || !origem(pacote).equals(gerentePendente)) {
-            System.out.printf("[AGENTE %d] ADJUDICACAO inesperada ignorada para tarefa %d.%n", porta, tarefaId);
+            System.out.printf("[AGENTE %d][T%d] ADJUDICACAO inesperada ignorada.%n", porta, tarefaId);
             return;
         }
 
-        System.out.printf("[AGENTE %d] ADJUDICACAO recebida para tarefa %d; executando FATORIAL(%d).%n",
+        System.out.printf("[AGENTE %d][T%d] ADJUDICACAO recebida -> executando FATORIAL(%d).%n",
                 porta, tarefaId, parametro);
         long inicio = System.nanoTime();
         BigInteger valor = fatorial(parametro);
@@ -113,7 +113,7 @@ public class Agente {
         cargaAtual++;
         tarefaPendente = null;
         gerentePendente = null;
-        System.out.printf("[AGENTE %d] RESULTADO da tarefa %d enviado; nova carga=%d.%n",
+        System.out.printf("[AGENTE %d][T%d] RESULTADO enviado | nova carga=%d.%n",
                 porta, tarefaId, cargaAtual);
     }
 
@@ -126,7 +126,7 @@ public class Agente {
                 && origem(pacote).equals(gerentePendente)) {
             tarefaPendente = null;
             gerentePendente = null;
-            System.out.printf("[AGENTE %d] REJEICAO recebida para tarefa %d.%n", porta, tarefaId);
+            System.out.printf("[AGENTE %d][T%d] REJEICAO recebida.%n", porta, tarefaId);
         }
     }
 

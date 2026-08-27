@@ -17,6 +17,9 @@ public class Gerente {
     private static final int PORTA_GERENTE = 8999;
     private static final int TIMEOUT_PROPOSTAS_MS = 3000;
     private static final int TIMEOUT_RESULTADO_MS = 10000;
+    private static final int TEMPO_INICIALIZACAO_AGENTES_MS = 500;
+    private static final int TEMPO_APOS_DECISOES_MS = 100;
+    private static final int PRIMEIRA_TAREFA_ACEITA = 3;
 
     private final List<InetSocketAddress> agentes;
     private final List<Tarefa> tarefas;
@@ -31,8 +34,7 @@ public class Gerente {
                 new Tarefa(1, "FATORIAL", 20),
                 new Tarefa(2, "FATORIAL", 25),
                 new Tarefa(3, "FATORIAL", 30),
-                new Tarefa(4, "FATORIAL", 35),
-                new Tarefa(5, "FATORIAL", 40));
+                new Tarefa(4, "FATORIAL", 35));
     }
 
     public static void main(String[] args) {
@@ -44,24 +46,51 @@ public class Gerente {
     }
 
     public void executar() throws IOException {
+        iniciarAgentesLocais();
         try (DatagramSocket socket = new DatagramSocket(PORTA_GERENTE)) {
+            System.out.println();
+            System.out.println("============================================================");
+            System.out.printf("[GERENTE] Porta %d | Agentes conhecidos: %d | Tarefas: %d%n",
+                    PORTA_GERENTE, agentes.size(), tarefas.size());
+            System.out.printf("[GERENTE] Politica: tarefas 1 e 2 rejeitadas; tarefas %d e 4 aceitas.%n",
+                    PRIMEIRA_TAREFA_ACEITA);
+            System.out.println("============================================================");
             System.out.printf("[GERENTE] Iniciado na porta %d com %d agentes conhecidos.%n",
                     PORTA_GERENTE, agentes.size());
             for (Tarefa tarefa : tarefas) {
                 processarTarefa(socket, tarefa);
             }
-            System.out.println("[GERENTE] Todas as tarefas foram processadas.");
+            System.out.println();
+            System.out.println("============================================================");
+            System.out.println("[GERENTE] Todas as tarefas foram avaliadas.");
+            System.out.println("============================================================");
         }
     }
 
+    private void iniciarAgentesLocais() {
+        for (InetSocketAddress agente : agentes) {
+            Thread thread = new Thread(() -> new Agente(agente.getPort(), 1).executar(),
+                    "agente-" + agente.getPort());
+            thread.setDaemon(true);
+            thread.start();
+        }
+
+        pausar(TEMPO_INICIALIZACAO_AGENTES_MS);
+    }
+
     private void processarTarefa(DatagramSocket socket, Tarefa tarefa) throws IOException {
-        System.out.println("\n[GERENTE] === Iniciando " + tarefa + " ===");
+        imprimirCabecalhoTarefa(tarefa);
         enviarCfp(socket, tarefa);
         List<Proposta> propostas = receberPropostas(socket, tarefa.getId());
 
         if (propostas.isEmpty()) {
-            System.out.printf("[GERENTE] Nenhuma proposta para a tarefa %d; tarefa ignorada.%n",
+            System.out.printf("[GERENTE][T%d] Nenhuma proposta recebida; tarefa ignorada.%n",
                     tarefa.getId());
+            return;
+        }
+
+        if (!tarefaAceita(tarefa)) {
+            rejeitarTodasAsPropostas(socket, tarefa, propostas);
             return;
         }
 
@@ -71,19 +100,32 @@ public class Gerente {
                         .thenComparingInt(p -> p.getEndereco().getPort()))
                 .get();
 
-        System.out.printf("[GERENTE] Vencedor da tarefa %d: agente %d (custo=%d, carga=%d).%n",
+        System.out.printf("[GERENTE][T%d] Vencedor: agente %d (custo=%d, carga=%d).%n",
                 tarefa.getId(), vencedora.getEndereco().getPort(), vencedora.getCusto(),
                 vencedora.getCarga());
         comunicarDecisao(socket, tarefa, propostas, vencedora);
         aguardarResultado(socket, tarefa.getId(), vencedora.getEndereco());
     }
 
+    private static void imprimirCabecalhoTarefa(Tarefa tarefa) {
+        System.out.println();
+        System.out.println("------------------------------------------------------------");
+        System.out.printf("[GERENTE][T%d] %s(%d) | %s%n",
+                tarefa.getId(), tarefa.getTipo(), tarefa.getParametro(),
+                tarefaAceita(tarefa) ? "ACEITAR MELHOR PROPOSTA" : "REJEITAR TAREFA");
+        System.out.println("------------------------------------------------------------");
+    }
+
+    private static boolean tarefaAceita(Tarefa tarefa) {
+        return tarefa.getId() >= PRIMEIRA_TAREFA_ACEITA;
+    }
+
     private void enviarCfp(DatagramSocket socket, Tarefa tarefa) throws IOException {
         String mensagem = Protocolo.cfp(tarefa);
         for (InetSocketAddress agente : agentes) {
             enviar(socket, mensagem, agente);
-            System.out.printf("[GERENTE] CFP enviado a %s:%d -> %s%n",
-                    agente.getAddress().getHostAddress(), agente.getPort(), mensagem);
+            System.out.printf("[GERENTE][T%d][AGENTE %d] CFP enviado -> %s%n",
+                    tarefa.getId(), agente.getPort(), mensagem);
         }
     }
 
@@ -105,8 +147,9 @@ public class Gerente {
                 Proposta proposta = analisarProposta(mensagem, pacote, tarefaId);
                 if (proposta != null && !porPorta.containsKey(proposta.getEndereco().getPort())) {
                     porPorta.put(proposta.getEndereco().getPort(), proposta);
-                    System.out.printf("[GERENTE] Proposta recebida do agente %d: custo=%d, carga=%d.%n",
-                            proposta.getEndereco().getPort(), proposta.getCusto(), proposta.getCarga());
+                    System.out.printf("[GERENTE][T%d][AGENTE %d] Proposta recebida: custo=%d, carga=%d.%n",
+                            tarefaId, proposta.getEndereco().getPort(), proposta.getCusto(),
+                            proposta.getCarga());
                 }
             } catch (SocketTimeoutException ex) {
                 break;
@@ -114,10 +157,12 @@ public class Gerente {
         }
 
         if (porPorta.size() < agentes.size()) {
-            System.out.printf("[GERENTE] Timeout de propostas: %d de %d agentes responderam.%n",
-                    porPorta.size(), agentes.size());
+            System.out.printf("[GERENTE][T%d] Timeout de propostas: %d de %d agentes responderam.%n",
+                    tarefaId, porPorta.size(), agentes.size());
         }
-        return new ArrayList<>(porPorta.values());
+        List<Proposta> propostas = new ArrayList<>(porPorta.values());
+        propostas.sort(Comparator.comparingInt(p -> p.getEndereco().getPort()));
+        return propostas;
     }
 
     private Proposta analisarProposta(String mensagem, DatagramPacket pacote, int tarefaId) {
@@ -139,6 +184,18 @@ public class Gerente {
         }
     }
 
+    private void rejeitarTodasAsPropostas(DatagramSocket socket, Tarefa tarefa,
+            List<Proposta> propostas) throws IOException {
+        System.out.printf("[GERENTE][T%d] Tarefa rejeitada pela politica do gerente.%n",
+                tarefa.getId());
+        for (Proposta proposta : propostas) {
+            enviar(socket, Protocolo.rejeicao(tarefa.getId()), proposta.getEndereco());
+            System.out.printf("[GERENTE][T%d][AGENTE %d] REJEICAO enviada.%n",
+                    tarefa.getId(), proposta.getEndereco().getPort());
+        }
+        pausar(TEMPO_APOS_DECISOES_MS);
+    }
+
     private void comunicarDecisao(DatagramSocket socket, Tarefa tarefa,
             List<Proposta> propostas, Proposta vencedora) throws IOException {
         for (Proposta proposta : propostas) {
@@ -146,9 +203,11 @@ public class Gerente {
             String mensagem = venceu ? Protocolo.adjudicacao(tarefa)
                     : Protocolo.rejeicao(tarefa.getId());
             enviar(socket, mensagem, proposta.getEndereco());
-            System.out.printf("[GERENTE] %s enviado ao agente %d.%n",
-                    venceu ? "ADJUDICACAO" : "REJEICAO", proposta.getEndereco().getPort());
+            System.out.printf("[GERENTE][T%d][AGENTE %d] %s enviada.%n",
+                    tarefa.getId(), proposta.getEndereco().getPort(),
+                    venceu ? "ADJUDICACAO" : "REJEICAO");
         }
+        pausar(TEMPO_APOS_DECISOES_MS);
     }
 
     private void aguardarResultado(DatagramSocket socket, int tarefaId,
@@ -157,7 +216,7 @@ public class Gerente {
         while (true) {
             long restante = limite - System.currentTimeMillis();
             if (restante <= 0) {
-                System.out.printf("[GERENTE] Timeout aguardando resultado da tarefa %d.%n", tarefaId);
+                System.out.printf("[GERENTE][T%d] Timeout aguardando resultado.%n", tarefaId);
                 return;
             }
             socket.setSoTimeout((int) restante);
@@ -171,12 +230,12 @@ public class Gerente {
                         && Integer.parseInt(c[2]) == vencedor.getPort()
                         && pacote.getPort() == vencedor.getPort()
                         && pacote.getAddress().equals(vencedor.getAddress())) {
-                    System.out.printf("[GERENTE] RESULTADO tarefa %d, agente %s: valor=%s, duracao=%s ms.%n",
+                    System.out.printf("[GERENTE][T%d][AGENTE %s] RESULTADO: valor=%s, duracao=%s ms.%n",
                             tarefaId, c[2], c[3], c[4]);
                     return;
                 }
             } catch (SocketTimeoutException ex) {
-                System.out.printf("[GERENTE] Timeout aguardando resultado da tarefa %d.%n", tarefaId);
+                System.out.printf("[GERENTE][T%d] Timeout aguardando resultado.%n", tarefaId);
                 return;
             } catch (NumberFormatException ex) {
                 System.out.println("[GERENTE] Resultado malformado ignorado.");
@@ -193,6 +252,14 @@ public class Gerente {
             InetSocketAddress destino) throws IOException {
         byte[] dados = Protocolo.codificar(mensagem);
         socket.send(new DatagramPacket(dados, dados.length, destino));
+    }
+
+    private static void pausar(int milissegundos) {
+        try {
+            Thread.sleep(milissegundos);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static final class Proposta {
